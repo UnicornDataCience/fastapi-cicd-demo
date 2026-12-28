@@ -1,0 +1,77 @@
+trigger:
+  - main
+
+pr:
+  - main
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - stage: CI
+    displayName: Lint y Tests
+    jobs:
+      - job: Lint
+        steps:
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: "3.11"
+          - script: |
+              pip install ruff
+              ruff check .
+            displayName: Revisar estilo con Ruff
+
+      - job: Test
+        dependsOn: Lint
+        steps:
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: "3.11"
+          - script: |
+              pip install -r requirements.txt
+              pytest
+            displayName: Ejecutar tests
+
+  - stage: Build
+    displayName: Docker Build y Artifact
+    dependsOn: CI
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - job: Package
+        steps:
+          - script: |
+              docker build -t fastapi-cicd-demo:$(Build.SourceVersion) .
+              echo "Imagen construida: fastapi-cicd-demo:$(Build.SourceVersion)" > release-info.txt
+            displayName: Construir imagen Docker
+          - publish: release-info.txt
+            artifact: drop
+
+  - stage: DeployStaging
+    displayName: Desplegar en Staging
+    dependsOn: Build
+    jobs:
+      - deployment: DeployStagingJob
+        environment: staging
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: current
+                  artifact: drop
+                - script: cat $(Pipeline.Workspace)/drop/release-info.txt
+                  displayName: Verificar artefacto en staging
+
+  - stage: DeployProd
+    displayName: Desplegar en Produccion
+    dependsOn: DeployStaging
+    jobs:
+      - deployment: DeployProdJob
+        environment: production
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: current
+                  artifact: drop
+                - script: cat $(Pipeline.Workspace)/drop/release-info.txt
+                  displayName: Verificar artefacto en produccion
