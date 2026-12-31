@@ -70,3 +70,20 @@ jobs:
           tags: |
             ghcr.io/unicorndatacience/fastapi-cicd-demo:latest
             ghcr.io/unicorndatacience/fastapi-cicd-demo:${{ github.sha }}
+  security:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar codigo
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Auditar dependencias y codigo
+        run: |
+          pip install pip-audit bandit
+          pip-audit -r requirements.txt
+          bandit -r . -x ./test_app.py
